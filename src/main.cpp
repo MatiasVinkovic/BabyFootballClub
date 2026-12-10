@@ -11,6 +11,7 @@
 #include "infra/SqlitePlayerRepository.hpp"
 #include "infra/SqliteRegleRepository.hpp"
 #include "infra/SqliteMatchRepository.hpp"
+#include "infra/SqliteTournamentRepository.hpp"
 
 #include "ui/AppController.hpp"
 
@@ -26,15 +27,20 @@ int main(int argc, char** argv) {
     babyfoot::infra::SqlitePlayerRepository repository{databasePath};
     babyfoot::infra::SqliteRegleRepository repository_regle{databasePath};
     babyfoot::infra::SqliteMatchRepository repository_match{databasePath};
+    babyfoot::infra::SqliteTournamentRepository tournamentRepository{databasePath};
 
     //objets de gestion métiers des regles, et des joueurs
     babyfoot::core::PlayerService playerService{repository};
     babyfoot::core::RegleService regleService{repository_regle};
     babyfoot::core::MatchService matchService{repository_match};
+    babyfoot::core::TournamentService tournamentService{tournamentRepository};
 
     playerService.initialize();
     regleService.initialize();
     matchService.initialize();
+    if (!tournamentService.initialize()) {
+        qFatal("Impossible d'initialiser les tables de tournoi.");
+    }
 
     // Code d'ajout de joueurs de test pour le développement
     // struct TestPlayer {
@@ -68,7 +74,7 @@ int main(int argc, char** argv) {
 
     // faire le pont entre le UI(qml) et le cpp derrière
     babyfoot::ui::AppController controller{
-        playerService, regleService, matchService
+        playerService, regleService, matchService, tournamentService
     };
 
     QQmlApplicationEngine engine;

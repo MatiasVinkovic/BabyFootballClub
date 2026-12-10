@@ -101,6 +101,9 @@ ApplicationWindow {
 
             // Page 5 : Historique
             MatchHistoryView {}
+
+            // Page 6 : Tournoi
+            TournamentView {}
         }
     }
 

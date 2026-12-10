@@ -23,70 +23,20 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 16
 
-            ColumnLayout {
+            Label {
                 Layout.fillWidth: true
-                spacing: 4
-
-                Label {
-                    text: "Classement"
-                    color: "#FFFFFF"
-                    font.pixelSize: 24
-                    font.bold: true
-                }
-
-                Label {
-                    text: appController.leaderboardRanked ? "MODE RANKED" : "MODE CASUAL"
-                    color: appController.leaderboardRanked ? "#FF8A65" : "#63D6C5"
-                    font.pixelSize: 11
-                    font.bold: true
-                }
-            }
-
-            ComboBox {
-                id: modeSelector
-                Layout.preferredWidth: 132
-                Layout.preferredHeight: 40
-                model: ["Casual", "Ranked"]
-                currentIndex: appController.leaderboardRanked ? 1 : 0
-                onActivated: appController.setLeaderboardMode(currentIndex === 1)
-
-                contentItem: Text {
-                    leftPadding: 10
-                    rightPadding: 24
-                    text: modeSelector.displayText
-                    color: "#0B2542"
-                    font.pixelSize: 14
-                    font.bold: true
-                    verticalAlignment: Text.AlignVCenter
-                }
-
-                indicator: Text {
-                    x: modeSelector.width - width - 10
-                    y: (modeSelector.height - height) / 2
-                    text: "⌄"
-                    color: "#0B2542"
-                    font.pixelSize: 18
-                    font.bold: true
-                }
-
-                background: Rectangle {
-                    color: "#7DD3FC"
-                    border.color: "#BAE6FD"
-                    border.width: 1
-                    radius: 6
-                }
+                text: "Classement"
+                color: "#FFFFFF"
+                font.pixelSize: 24
+                font.bold: true
             }
 
             ComboBox {
                 id: rankingCriterion
                 Layout.preferredWidth: 150
                 Layout.preferredHeight: 40
-                property var sortKeys: appController.leaderboardRanked
-                    ? ["mmr", "goals", "usefulGoals", "wins", "matches", "ownGoals", "losses", "gamelles"]
-                    : ["goals", "usefulGoals", "wins", "matches", "ownGoals", "losses", "gamelles"]
-                model: appController.leaderboardRanked
-                    ? ["MMR", "Buts marqués", "Buts utiles", "Victoires", "Matchs joués", "CSC", "Défaites", "Gamelles"]
-                    : ["Buts marqués", "Buts utiles", "Victoires", "Matchs joués", "CSC", "Défaites", "Gamelles"]
+                property var sortKeys: ["mmr", "goals", "usefulGoals", "wins", "matches", "ownGoals", "losses", "gamelles"]
+                model: ["MMR", "Buts marqués", "Buts utiles", "Victoires", "Matchs joués", "CSC", "Défaites", "Gamelles"]
                 currentIndex: sortKeys.indexOf(appController.leaderboardSort)
                 onActivated: appController.setLeaderboardSort(sortKeys[currentIndex])
 

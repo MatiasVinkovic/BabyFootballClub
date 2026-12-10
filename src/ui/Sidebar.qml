@@ -91,7 +91,8 @@ Rectangle {
                 { label: "Joueurs", icon: "J" },
                 
                 { label: "Classement", icon: "C" },
-                { label: "Historique", icon: "◷" }
+                { label: "Historique", icon: "◷" },
+                { label: "Tournoi", icon: "T" }
             ]
 
             delegate: Button {

@@ -12,14 +12,74 @@
 
 namespace babyfoot::ui {
 
+namespace {
+
+QVariantMap tournamentStateMap(const babyfoot::core::TournamentState& state) {
+    QVariantList teams;
+    for (const auto& team : state.teams) {
+        QVariantList players;
+        for (const auto& player : team.players) {
+            players.push_back(QVariantMap{
+                {QStringLiteral("pseudo"), player.pseudo},
+                {QStringLiteral("stake"), player.stake}
+            });
+        }
+        teams.push_back(QVariantMap{
+            {QStringLiteral("number"), team.number},
+            {QStringLiteral("players"), players},
+            {QStringLiteral("points"), team.points},
+            {QStringLiteral("wins"), team.wins},
+            {QStringLiteral("losses"), team.losses},
+            {QStringLiteral("goalsFor"), team.goalsFor},
+            {QStringLiteral("goalsAgainst"), team.goalsAgainst}
+        });
+    }
+
+    QVariantList fixtures;
+    for (const auto& fixture : state.fixtures) {
+        fixtures.push_back(QVariantMap{
+            {QStringLiteral("number"), fixture.number},
+            {QStringLiteral("phase"), fixture.phase},
+            {QStringLiteral("teamA"), fixture.teamA},
+            {QStringLiteral("teamB"), fixture.teamB},
+            {QStringLiteral("scoreA"), fixture.scoreA},
+            {QStringLiteral("scoreB"), fixture.scoreB},
+            {QStringLiteral("winnerTeam"), fixture.winnerTeam},
+            {QStringLiteral("complete"), fixture.complete}
+        });
+    }
+
+    QVariantList standings;
+    for (const auto& team : babyfoot::core::TournamentService::standings(state)) {
+        standings.push_back(team.number);
+    }
+    return {
+        {QStringLiteral("id"), state.id},
+        {QStringLiteral("format"), state.format},
+        {QStringLiteral("winningScore"), state.winningScore},
+        {QStringLiteral("prizePool"), state.prizePool},
+        {QStringLiteral("complete"), state.complete},
+        {QStringLiteral("champion"), state.champion},
+        {QStringLiteral("finalist"), state.finalist},
+        {QStringLiteral("smallFinalWinner"), state.smallFinalWinner},
+        {QStringLiteral("teams"), teams},
+        {QStringLiteral("fixtures"), fixtures},
+        {QStringLiteral("standings"), standings}
+    };
+}
+
+} // namespace
+
 AppController::AppController(babyfoot::core::PlayerService& playerService,
                              babyfoot::core::RegleService& regleService,
                              babyfoot::core::MatchService& matchService,
+                             babyfoot::core::TournamentService& tournamentService,
                              QObject* parent)
     : QObject{parent},
       playerService_{playerService},
       regleService_{regleService},
-      matchService_{matchService} {
+    matchService_{matchService},
+    tournamentService_{tournamentService} {
     connect(&refreshProcess_, &QProcess::finished, this,
             [this](int exitCode, QProcess::ExitStatus exitStatus) {
         const bool succeeded = exitStatus == QProcess::NormalExit && exitCode == 0;
@@ -48,6 +108,19 @@ AppController::AppController(babyfoot::core::PlayerService& playerService,
 
 QStringList AppController::players() const {
     return players_;
+}
+
+int AppController::playerMmr(const QString& pseudo) const {
+    for (const auto& player : playerService_.players({.format = 1, .competitive = true})) {
+        if (player.pseudo == pseudo) {
+            return player.mmr_ranked;
+        }
+    }
+    return 0;
+}
+
+int AppController::minimumTournamentStake(const QString& pseudo) const {
+    return babyfoot::core::TournamentService::minimumStakeForMmr(playerMmr(pseudo));
 }
 
 QVariantList AppController::regles() const {
@@ -97,6 +170,96 @@ QVariantMap AppController::matchDetails(int matchId) {
     }
     details.insert(QStringLiteral("events"), events);
     return details;
+}
+
+QVariantMap AppController::startTournament(int format, int winningScore,
+                                            const QVariantList& teams) {
+    std::vector<babyfoot::core::TournamentTeam> tournamentTeams;
+    tournamentTeams.reserve(static_cast<std::size_t>(teams.size()));
+    for (int index = 0; index < teams.size(); ++index) {
+        const QVariantMap teamValues = teams.at(index).toMap();
+        babyfoot::core::TournamentTeam team;
+        team.number = index + 1;
+        for (const QVariant& playerValue :
+             teamValues.value(QStringLiteral("players")).toList()) {
+            const QVariantMap playerValues = playerValue.toMap();
+            team.players.push_back({
+                .pseudo = playerValues.value(QStringLiteral("pseudo")).toString().trimmed(),
+                .stake = playerValues.value(QStringLiteral("stake")).toInt()
+            });
+        }
+        tournamentTeams.push_back(std::move(team));
+    }
+
+    QString error;
+    const auto state = tournamentService_.start(format, winningScore,
+                                                std::move(tournamentTeams), error);
+    if (!state) {
+        return {
+            {QStringLiteral("success"), false},
+            {QStringLiteral("error"), error}
+        };
+    }
+    refreshAfterMatch();
+    return {
+        {QStringLiteral("success"), true},
+        {QStringLiteral("tournament"), tournamentStateMap(*state)}
+    };
+}
+
+QVariantMap AppController::recordTournamentMatch(int tournamentId,
+                                                  int fixtureNumber,
+                                                  int format, int winningScore,
+                                                  int scoreA, int scoreB,
+                                                  const QVariantMap& matchData) {
+    if (format < 1 || format > 2 || scoreA < 0 || scoreB < 0 ||
+        (winningScore != 3 && winningScore != 5) ||
+        scoreA > winningScore || scoreB > winningScore || scoreA == scoreB ||
+        std::max(scoreA, scoreB) != winningScore ||
+        matchData.value(QStringLiteral("winningScore")).toInt() != winningScore) {
+        return {
+            {QStringLiteral("success"), false},
+            {QStringLiteral("error"), QStringLiteral("Le score du match ne correspond pas à la durée choisie.")}
+        };
+    }
+
+    bool matchSaved = false;
+    recordMatchInternal(format, false, matchData, &matchSaved);
+    if (!matchSaved) {
+        return {
+            {QStringLiteral("success"), false},
+            {QStringLiteral("error"), QStringLiteral("Impossible d'enregistrer les statistiques du match.")}
+        };
+    }
+
+    QString error;
+    const auto state = tournamentService_.record(tournamentId, fixtureNumber,
+                                                 scoreA, scoreB, error);
+    if (!state) {
+        return {
+            {QStringLiteral("success"), false},
+            {QStringLiteral("error"), error}
+        };
+    }
+    if (state->complete) {
+        refreshAfterMatch();
+    }
+    return {
+        {QStringLiteral("success"), true},
+        {QStringLiteral("tournament"), tournamentStateMap(*state)}
+    };
+}
+
+QVariantMap AppController::abandonTournament(int tournamentId) {
+    QString error;
+    if (!tournamentService_.abandon(tournamentId, error)) {
+        return {
+            {QStringLiteral("success"), false},
+            {QStringLiteral("error"), error}
+        };
+    }
+    refreshAfterMatch();
+    return {{QStringLiteral("success"), true}};
 }
 
 void AppController::poweroff() {
@@ -225,17 +388,6 @@ void AppController::incrementCounter() {
     emit counterChanged();
 }
 
-void AppController::setLeaderboardMode(bool ranked) {
-    if (leaderboardRanked_ == ranked) {
-        return;
-    }
-    leaderboardRanked_ = ranked;
-    if (!ranked && leaderboardSort_ == QStringLiteral("mmr")) {
-        leaderboardSort_ = QStringLiteral("goals");
-    }
-    refreshLeaderboard();
-}
-
 void AppController::setLeaderboardSort(const QString& sort) {
     static const QStringList sortOptions{
         QStringLiteral("mmr"), QStringLiteral("goals"),
@@ -243,9 +395,7 @@ void AppController::setLeaderboardSort(const QString& sort) {
         QStringLiteral("matches"), QStringLiteral("ownGoals"),
         QStringLiteral("losses"), QStringLiteral("gamelles")
     };
-    if (!sortOptions.contains(sort) ||
-        (!leaderboardRanked_ && sort == QStringLiteral("mmr")) ||
-        leaderboardSort_ == sort) {
+    if (!sortOptions.contains(sort) || leaderboardSort_ == sort) {
         return;
     }
     leaderboardSort_ = sort;
@@ -254,6 +404,15 @@ void AppController::setLeaderboardSort(const QString& sort) {
 
 QVariantList AppController::recordMatch(int format, bool competitive,
                                         const QVariantMap& matchData) {
+    return recordMatchInternal(format, competitive, matchData, nullptr);
+}
+
+QVariantList AppController::recordMatchInternal(int format, bool competitive,
+                                                const QVariantMap& matchData,
+                                                bool* succeeded) {
+    if (succeeded) {
+        *succeeded = false;
+    }
     if (format != 1 && format != 2) {
     qWarning() << "Format de match invalide :" << format;
     return {};            // avant : return false;
@@ -316,6 +475,9 @@ QVariantList AppController::recordMatch(int format, bool competitive,
     const auto changes = playerService_.recordMatch(match);
     if (!changes) {
         return {};
+    }
+    if (succeeded) {
+        *succeeded = true;
     }
 
     QVariantList results;

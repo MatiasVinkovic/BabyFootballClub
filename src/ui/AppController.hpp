@@ -9,6 +9,7 @@
 #include "core/PlayerService.hpp"
 #include "core/RegleService.hpp"
 #include "core/MatchService.hpp"
+#include "core/TournamentService.hpp"
 
 namespace babyfoot::ui {
 
@@ -23,13 +24,13 @@ class AppController final : public QObject {
     Q_PROPERTY(QVariantList topPlayers READ topPlayers NOTIFY topPlayersChanged)
     Q_PROPERTY(bool databaseRefreshRunning READ databaseRefreshRunning
                NOTIFY databaseRefreshRunningChanged)
-    Q_PROPERTY(bool leaderboardRanked READ leaderboardRanked NOTIFY leaderboardChanged)
     Q_PROPERTY(QString leaderboardSort READ leaderboardSort NOTIFY leaderboardChanged)
 
 public:
     explicit AppController(babyfoot::core::PlayerService& playerService,
                            babyfoot::core::RegleService& regleService,
                            babyfoot::core::MatchService& matchService,
+                           babyfoot::core::TournamentService& tournamentService,
                            QObject* parent = nullptr);
 
     QStringList players() const;
@@ -38,7 +39,6 @@ public:
     QVariantList leaderboard() const { return leaderboard_; }
     QVariantList topPlayers() const { return topPlayers_; }
     bool databaseRefreshRunning() const { return databaseRefreshRunning_; }
-    bool leaderboardRanked() const { return leaderboardRanked_; }
     QString leaderboardSort() const { return leaderboardSort_; }
 
     int counter() const { return counter_; }
@@ -46,15 +46,24 @@ public:
 
     Q_INVOKABLE void addPlayer(const QString& pseudo);
     Q_INVOKABLE void selectPlayer(const QString& pseudo);
+    Q_INVOKABLE int playerMmr(const QString& pseudo) const;
+    Q_INVOKABLE int minimumTournamentStake(const QString& pseudo) const;
     Q_INVOKABLE void incrementCounter();
     Q_INVOKABLE void addRegle(const QString& nom, const QString& contenu); // addRegle
-    Q_INVOKABLE void setLeaderboardMode(bool ranked);
     Q_INVOKABLE void setLeaderboardSort(const QString& sort);
     Q_INVOKABLE QVariantList recordMatch(int format, bool competitive,
                                      const QVariantMap& matchData);
     Q_INVOKABLE QVariantList positionEventCounts(const QString& pseudo,
                                                   const QString& eventType);
     Q_INVOKABLE QVariantMap matchDetails(int matchId);
+    Q_INVOKABLE QVariantMap startTournament(int format, int winningScore,
+                                             const QVariantList& teams);
+    Q_INVOKABLE QVariantMap recordTournamentMatch(int tournamentId,
+                                                   int fixtureNumber,
+                                                   int format, int winningScore,
+                                                   int scoreA, int scoreB,
+                                                   const QVariantMap& matchData);
+    Q_INVOKABLE QVariantMap abandonTournament(int tournamentId);
     Q_INVOKABLE void poweroff();
     Q_INVOKABLE void refreshDatabase();
 
@@ -77,10 +86,13 @@ private:
     void refreshTopPlayers();
     void refreshAfterMatch();
     void completeDatabaseRefresh(bool scriptSucceeded, const QString& message);
+    QVariantList recordMatchInternal(int format, bool competitive,
+                                     const QVariantMap& matchData, bool* succeeded);
 
     babyfoot::core::PlayerService& playerService_;
     babyfoot::core::RegleService& regleService_;
     babyfoot::core::MatchService& matchService_;
+    babyfoot::core::TournamentService& tournamentService_;
     QProcess refreshProcess_;
 
     QStringList players_;
@@ -90,7 +102,6 @@ private:
     QVariantList leaderboard_;
     QVariantList topPlayers_;
     int counter_ = 0;
-    bool leaderboardRanked_ = false;
     QString leaderboardSort_ = QStringLiteral("goals");
     bool databaseRefreshRunning_ = false;
 };

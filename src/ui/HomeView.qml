@@ -192,7 +192,6 @@ Rectangle {
                             RowLayout {
                                 Layout.preferredWidth: 112
                                 spacing: 6
-                                visible: appController.leaderboardRanked
                                 Layout.alignment: Qt.AlignRight
 
                                 Image {
@@ -205,19 +204,18 @@ Rectangle {
                                 }
 
                                 Label {
-                                    text: modelData.value + " MMR"
+                                    text: String(modelData.value) +
+                                        (appController.leaderboardSort === "mmr" ? " MMR" :
+                                         appController.leaderboardSort === "goals" ? " buts" :
+                                         appController.leaderboardSort === "usefulGoals" ? " buts utiles" :
+                                         appController.leaderboardSort === "wins" ? " victoires" :
+                                         appController.leaderboardSort === "matches" ? " matchs" :
+                                         appController.leaderboardSort === "ownGoals" ? " CSC" :
+                                         appController.leaderboardSort === "losses" ? " défaites" : " gamelles")
                                     color: "#74DDEA"
                                     font.pixelSize: 12
                                     font.bold: true
                                 }
-                            }
-
-                            Label {
-                                visible: !appController.leaderboardRanked
-                                text: modelData.value + " buts"
-                                color: "#74DDEA"
-                                font.pixelSize: 12
-                                font.bold: true
                             }
                         }
                     }

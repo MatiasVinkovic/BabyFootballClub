@@ -6,6 +6,10 @@ Rectangle {
     id: view
 
     property bool matchStarted: false
+    property bool tournamentControlled: false
+    signal tournamentMatchFinished(int scoreA, int scoreB, var matchData)
+    signal tournamentBackRequested()
+    signal tournamentQuitRequested()
     property int gameMode: 2 // 1 = 1v1, 2 = 2v2
     property string matchType: "Amical"
     property int winningScore: 10
@@ -53,9 +57,9 @@ Rectangle {
         return true
     }
 
-    function startMatch() {
-        teamAPlayers = gameMode === 1 ? [teamA1.currentText || ""] : [teamA1.currentText || "", teamA2.currentText || ""]
-        teamBPlayers = gameMode === 1 ? [teamB1.currentText || ""] : [teamB1.currentText || "", teamB2.currentText || ""]
+    function initializeMatch(teamA, teamB) {
+        teamAPlayers = teamA
+        teamBPlayers = teamB
         teamADefender = teamAPlayers[0] || ""
         teamBDefender = teamBPlayers[0] || ""
         teamAScore = 0
@@ -72,6 +76,24 @@ Rectangle {
         undoStack = []
         mmrResults = []
         matchStarted = true
+    }
+
+    function startMatch() {
+        var playersA = gameMode === 1
+            ? [teamA1.currentText || ""]
+            : [teamA1.currentText || "", teamA2.currentText || ""]
+        var playersB = gameMode === 1
+            ? [teamB1.currentText || ""]
+            : [teamB1.currentText || "", teamB2.currentText || ""]
+        initializeMatch(playersA, playersB)
+    }
+
+    function startTournamentMatch(playersA, playersB, format, scoreLimit) {
+        tournamentControlled = true
+        gameMode = format
+        matchType = "Amical"
+        winningScore = scoreLimit
+        initializeMatch(playersA, playersB)
     }
 
     Component {
@@ -229,15 +251,23 @@ Rectangle {
         appendResults(winningTeam, true)
         appendResults(losingTeam, false)
 
+        var matchData = {
+            winningScore: winningScore,
+            teamAScore: teamAScore,
+            teamBScore: teamBScore,
+            participants: results,
+            events: matchEvents
+        }
+
+        if (tournamentControlled) {
+            matchRecorded = true
+            tournamentMatchFinished(teamAScore, teamBScore, matchData)
+            return
+        }
+
         if (typeof appController !== "undefined" &&
             typeof appController.recordMatch === "function") {
-            var res = appController.recordMatch(gameMode, matchType === "Compétitif", {
-                winningScore: winningScore,
-                teamAScore: teamAScore,
-                teamBScore: teamBScore,
-                participants: results,
-                events: matchEvents
-            })
+            var res = appController.recordMatch(gameMode, matchType === "Compétitif", matchData)
             mmrResults = res
         }
         matchRecorded = true
@@ -1025,7 +1055,7 @@ Rectangle {
     }
 
     Label {
-        text: view.winnerName + " REMPORTE LE MATCH"
+          text: view.winnerName + " REMPORTE LE MATCH"
         color: "white"
         font.pixelSize: 18
         font.bold: true
@@ -1093,8 +1123,21 @@ Rectangle {
             }
 
             Button {
+                visible: view.tournamentControlled
+                text: "Retour au tournoi"
+                onClicked: view.tournamentBackRequested()
+            }
+
+            Button {
                 text: "Quitter le match"
+                visible: !view.tournamentControlled
                 onClicked: view.matchStarted = false
+            }
+
+            Button {
+                visible: view.tournamentControlled
+                text: "Quitter le tournoi"
+                onClicked: view.tournamentQuitRequested()
             }
 
             Item { Layout.fillWidth: true }

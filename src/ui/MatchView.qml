@@ -233,8 +233,12 @@ Rectangle {
         var losingTeam = winnerName === "ÉQUIPE ROUGE" ? teamBPlayers : teamAPlayers
 
         function appendResults(team, won) {
+            var recordedPlayers = []
             for (var i = 0; i < team.length; ++i) {
                 var name = team[i]
+                if (recordedPlayers.indexOf(name) !== -1)
+                    continue
+                recordedPlayers.push(name)
                 var stats = matchStats[name] || { goals: 0, ownGoals: 0, gamelles: 0 }
                 results.push({
                     pseudo: name,

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
+#include <limits>
 #include <optional>
 #include <set>
 #include <utility>
@@ -32,7 +34,9 @@ struct TournamentFixture {
     int number = 0;
     QString phase;
     int teamA = 0;
+    int teamAPartner = 0;
     int teamB = 0;
+    int teamBPartner = 0;
     int scoreA = 0;
     int scoreB = 0;
     int winnerTeam = 0;
@@ -110,7 +114,7 @@ public:
     static std::optional<TournamentState> create(
         int format, int winningScore,
         std::vector<TournamentTeam> teams, QString& error) {
-        if (format != 1 && format != 2) {
+        if (format < 1 || format > 3) {
             error = QStringLiteral("Format de tournoi invalide.");
             return std::nullopt;
         }
@@ -118,12 +122,15 @@ public:
             error = QStringLiteral("Les matchs de tournoi se jouent en 3 ou 5 buts.");
             return std::nullopt;
         }
-        if (teams.size() < 2) {
-            error = QStringLiteral("Le tournoi doit avoir au minimum deux équipes.");
+        const std::size_t minimumParticipants = format == 3 ? 4 : 2;
+        if (teams.size() < minimumParticipants) {
+            error = format == 3
+                ? QStringLiteral("Le chacun pour soi nécessite au minimum quatre joueurs.")
+                : QStringLiteral("Le tournoi doit avoir au minimum deux équipes.");
             return std::nullopt;
         }
 
-        const std::size_t playersPerTeam = static_cast<std::size_t>(format);
+        const std::size_t playersPerTeam = format == 2 ? 2 : 1;
         std::set<QString> selectedPlayers;
         TournamentState state;
         state.format = format;
@@ -131,17 +138,22 @@ public:
         state.teams = std::move(teams);
         for (std::size_t index = 0; index < state.teams.size(); ++index) {
             auto& team = state.teams[index];
+            std::set<QString> teamPlayers;
             team.number = static_cast<int>(index + 1);
             if (team.players.size() != playersPerTeam) {
-                error = format == 1
-                    ? QStringLiteral("Chaque équipe simple doit contenir un joueur.")
-                    : QStringLiteral("Chaque équipe double doit contenir deux joueurs.");
+                error = format == 2
+                    ? QStringLiteral("Chaque équipe double doit contenir deux joueurs.")
+                    : QStringLiteral("Chaque participant doit contenir un joueur.");
                 return std::nullopt;
             }
             for (const auto& player : team.players) {
-                if (player.pseudo.trimmed().isEmpty() ||
+                if (player.pseudo.trimmed().isEmpty()) {
+                    error = QStringLiteral("Chaque emplacement doit contenir un joueur.");
+                    return std::nullopt;
+                }
+                if (teamPlayers.insert(player.pseudo).second &&
                     !selectedPlayers.insert(player.pseudo).second) {
-                    error = QStringLiteral("Chaque joueur doit être sélectionné une seule fois.");
+                    error = QStringLiteral("Un joueur ne peut pas jouer dans plusieurs équipes.");
                     return std::nullopt;
                 }
                 if (player.stake < 10) {
@@ -152,15 +164,30 @@ public:
             }
         }
 
-        for (int teamA = 1; teamA <= static_cast<int>(state.teams.size()); ++teamA) {
-            for (int teamB = teamA + 1;
-                 teamB <= static_cast<int>(state.teams.size()); ++teamB) {
-                state.fixtures.push_back({
-                    .number = static_cast<int>(state.fixtures.size() + 1),
-                    .phase = QStringLiteral("Poules"),
-                    .teamA = teamA,
-                    .teamB = teamB
-                });
+        if (format == 3) {
+            for (int first = 1; first <= static_cast<int>(state.teams.size()); ++first) {
+                for (int second = first + 1; second <= static_cast<int>(state.teams.size()); ++second) {
+                    for (int third = second + 1; third <= static_cast<int>(state.teams.size()); ++third) {
+                        for (int fourth = third + 1; fourth <= static_cast<int>(state.teams.size()); ++fourth) {
+                            appendFreeForAllFixture(state, first, second, third, fourth);
+                            appendFreeForAllFixture(state, first, third, second, fourth);
+                            appendFreeForAllFixture(state, first, fourth, second, third);
+                        }
+                    }
+                }
+            }
+            orderFreeForAllFixtures(state);
+        } else {
+            for (int teamA = 1; teamA <= static_cast<int>(state.teams.size()); ++teamA) {
+                for (int teamB = teamA + 1;
+                     teamB <= static_cast<int>(state.teams.size()); ++teamB) {
+                    state.fixtures.push_back({
+                        .number = static_cast<int>(state.fixtures.size() + 1),
+                        .phase = QStringLiteral("Poules"),
+                        .teamA = teamA,
+                        .teamB = teamB
+                    });
+                }
             }
         }
         return state;
@@ -212,7 +239,37 @@ public:
         fixture->winnerTeam = scoreA > scoreB ? fixture->teamA : fixture->teamB;
         fixture->complete = true;
 
-        if (fixture->phase == QStringLiteral("Poules")) {
+        if (state.format == 3) {
+            auto& firstA = teamFor(state, fixture->teamA);
+            auto& secondA = teamFor(state, fixture->teamAPartner);
+            auto& firstB = teamFor(state, fixture->teamB);
+            auto& secondB = teamFor(state, fixture->teamBPartner);
+            const bool sideAWon = scoreA > scoreB;
+            fixture->winnerTeam = sideAWon ? fixture->teamA : fixture->teamB;
+            for (auto* player : {&firstA, &secondA, &firstB, &secondB}) {
+                const bool onSideA = player == &firstA || player == &secondA;
+                player->goalsFor += onSideA ? scoreA : scoreB;
+                player->goalsAgainst += onSideA ? scoreB : scoreA;
+            }
+            for (auto* winner : sideAWon
+                     ? std::array<TournamentTeam*, 2>{&firstA, &secondA}
+                     : std::array<TournamentTeam*, 2>{&firstB, &secondB}) {
+                winner->points += 3;
+                ++winner->wins;
+            }
+            for (auto* loser : sideAWon
+                     ? std::array<TournamentTeam*, 2>{&firstB, &secondB}
+                     : std::array<TournamentTeam*, 2>{&firstA, &secondA}) {
+                ++loser->losses;
+            }
+            if (allComplete(state, QStringLiteral("Chacun pour soi"))) {
+                const auto ranked = standings(state);
+                state.champion = ranked[0].number;
+                state.finalist = ranked[1].number;
+                state.smallFinalWinner = ranked[3].number;
+                state.complete = true;
+            }
+        } else if (fixture->phase == QStringLiteral("Poules")) {
             auto& teamA = teamFor(state, fixture->teamA);
             auto& teamB = teamFor(state, fixture->teamB);
             teamA.goalsFor += scoreA;
@@ -234,6 +291,73 @@ public:
     }
 
 private:
+    static void orderFreeForAllFixtures(TournamentState& state) {
+        auto remaining = std::move(state.fixtures);
+        std::vector<TournamentFixture> ordered;
+        ordered.reserve(remaining.size());
+        std::vector<int> lastPlayed(state.teams.size() + 1, -1);
+
+        while (!remaining.empty()) {
+            const std::size_t candidates = std::min<std::size_t>(256, remaining.size());
+            std::size_t bestIndex = 0;
+            int bestRecentLoad = std::numeric_limits<int>::max();
+            long long bestRestTotal = -1;
+
+            for (std::size_t index = 0; index < candidates; ++index) {
+                const auto& fixture = remaining[index];
+                const std::array<int, 4> participants{
+                    fixture.teamA, fixture.teamAPartner,
+                    fixture.teamB, fixture.teamBPartner
+                };
+                int recentLoad = 0;
+                long long restTotal = 0;
+                for (const int participant : participants) {
+                    const int previous = lastPlayed[static_cast<std::size_t>(participant)];
+                    const int rest = previous < 0 ? static_cast<int>(ordered.size()) + 1
+                                                  : static_cast<int>(ordered.size()) - previous;
+                    if (rest == 1) recentLoad += 64;
+                    else if (rest == 2) recentLoad += 16;
+                    else if (rest == 3) recentLoad += 4;
+                    else if (rest == 4) recentLoad += 1;
+                    restTotal += rest;
+                }
+                if (recentLoad < bestRecentLoad ||
+                    (recentLoad == bestRecentLoad && restTotal > bestRestTotal)) {
+                    bestIndex = index;
+                    bestRecentLoad = recentLoad;
+                    bestRestTotal = restTotal;
+                }
+            }
+
+            auto fixture = std::move(remaining[bestIndex]);
+            if (bestIndex + 1 != remaining.size()) {
+                remaining[bestIndex] = std::move(remaining.back());
+            }
+            remaining.pop_back();
+            fixture.number = static_cast<int>(ordered.size() + 1);
+            const int position = static_cast<int>(ordered.size());
+            for (const int participant : {fixture.teamA, fixture.teamAPartner,
+                                          fixture.teamB, fixture.teamBPartner}) {
+                lastPlayed[static_cast<std::size_t>(participant)] = position;
+            }
+            ordered.push_back(std::move(fixture));
+        }
+        state.fixtures = std::move(ordered);
+    }
+
+    static void appendFreeForAllFixture(TournamentState& state,
+                                        int teamA, int partnerA,
+                                        int teamB, int partnerB) {
+        state.fixtures.push_back({
+            .number = static_cast<int>(state.fixtures.size() + 1),
+            .phase = QStringLiteral("Chacun pour soi"),
+            .teamA = teamA,
+            .teamAPartner = partnerA,
+            .teamB = teamB,
+            .teamBPartner = partnerB
+        });
+    }
+
     static TournamentTeam& teamFor(TournamentState& state, int number) {
         return *std::find_if(state.teams.begin(), state.teams.end(),
             [number](const auto& team) { return team.number == number; });

@@ -41,7 +41,9 @@ QVariantMap tournamentStateMap(const babyfoot::core::TournamentState& state) {
             {QStringLiteral("number"), fixture.number},
             {QStringLiteral("phase"), fixture.phase},
             {QStringLiteral("teamA"), fixture.teamA},
+            {QStringLiteral("teamAPartner"), fixture.teamAPartner},
             {QStringLiteral("teamB"), fixture.teamB},
+            {QStringLiteral("teamBPartner"), fixture.teamBPartner},
             {QStringLiteral("scoreA"), fixture.scoreA},
             {QStringLiteral("scoreB"), fixture.scoreB},
             {QStringLiteral("winnerTeam"), fixture.winnerTeam},
@@ -212,7 +214,7 @@ QVariantMap AppController::recordTournamentMatch(int tournamentId,
                                                   int format, int winningScore,
                                                   int scoreA, int scoreB,
                                                   const QVariantMap& matchData) {
-    if (format < 1 || format > 2 || scoreA < 0 || scoreB < 0 ||
+    if (format < 1 || format > 3 || scoreA < 0 || scoreB < 0 ||
         (winningScore != 3 && winningScore != 5) ||
         scoreA > winningScore || scoreB > winningScore || scoreA == scoreB ||
         std::max(scoreA, scoreB) != winningScore ||
@@ -224,7 +226,7 @@ QVariantMap AppController::recordTournamentMatch(int tournamentId,
     }
 
     bool matchSaved = false;
-    recordMatchInternal(format, false, matchData, &matchSaved);
+    recordMatchInternal(format == 3 ? 2 : format, false, matchData, &matchSaved);
     if (!matchSaved) {
         return {
             {QStringLiteral("success"), false},

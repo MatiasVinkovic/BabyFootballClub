@@ -21,12 +21,19 @@ Rectangle {
     readonly property int format: formatBox.currentIndex + 1
     readonly property int winningScore: scoreLimitBox.currentValue
     readonly property int maximumTeams: {
-        var playersPerTeam = format
-        return Math.max(2, Math.floor(appController.players.length / playersPerTeam))
+        var playersPerTeam = format === 2 ? 2 : 1
+        var availableTeams = format === 2
+                ? Math.ceil(appController.players.length / playersPerTeam)
+                : appController.players.length
+        return Math.max(2, availableTeams)
     }
 
     function canStart() {
-        if (appController.players.length < format * 2 || teamCount.value < 2)
+        if (format === 3 && appController.players.length < 4)
+            return false
+        if (format !== 3 && appController.players.length < teamCount.value)
+            return false
+        if (teamCount.value < (format === 3 ? 4 : 2))
             return false
         var chosen = []
         for (var index = 0; index < teamRepeater.count; ++index) {
@@ -35,16 +42,20 @@ Rectangle {
                 row.stakeA < appController.minimumTournamentStake(row.playerA) ||
                 row.stakeA > appController.playerMmr(row.playerA))
                 return false
-            if (chosen.indexOf(row.playerA) !== -1)
+            if (chosen.some(function (selection) {
+                    return selection.pseudo === row.playerA && selection.teamIndex !== index
+                }))
                 return false
-            chosen.push(row.playerA)
+            chosen.push({ pseudo: row.playerA, teamIndex: index })
             if (format === 2) {
                 if (!row.playerB ||
                     row.stakeB < appController.minimumTournamentStake(row.playerB) ||
                     row.stakeB > appController.playerMmr(row.playerB) ||
-                    chosen.indexOf(row.playerB) !== -1)
+                    chosen.some(function (selection) {
+                        return selection.pseudo === row.playerB && selection.teamIndex !== index
+                    }))
                     return false
-                chosen.push(row.playerB)
+                chosen.push({ pseudo: row.playerB, teamIndex: index })
             }
         }
         return true
@@ -88,6 +99,27 @@ Rectangle {
         return team.players.map(function (player) { return player.pseudo }).join(" & ")
     }
 
+    function fixtureSideName(fixture, side) {
+        var first = side === "A" ? fixture.teamA : fixture.teamB
+        var partner = side === "A" ? fixture.teamAPartner : fixture.teamBPartner
+        if (view.format === 3 || view.tournament.format === 3)
+            return teamName(first) + " & " + teamName(partner)
+        return teamName(first)
+    }
+
+    function fixtureSidePlayers(fixture, side) {
+        var firstNumber = side === "A" ? fixture.teamA : fixture.teamB
+        var partnerNumber = side === "A" ? fixture.teamAPartner : fixture.teamBPartner
+        var firstTeam = findTeam(firstNumber)
+        var players = firstTeam ? firstTeam.players.map(function (player) { return player.pseudo }) : []
+        if (tournament.format === 3) {
+            var partnerTeam = findTeam(partnerNumber)
+            if (partnerTeam)
+                players.push(partnerTeam.players[0].pseudo)
+        }
+        return players
+    }
+
     function nextFixture() {
         var fixtures = tournament.fixtures || []
         for (var index = 0; index < fixtures.length; ++index) {
@@ -101,12 +133,10 @@ Rectangle {
         var fixture = nextFixture()
         if (!fixture)
             return
-        var teamA = findTeam(fixture.teamA)
-        var teamB = findTeam(fixture.teamB)
         matchPane.startTournamentMatch(
-            teamA.players.map(function (player) { return player.pseudo }),
-            teamB.players.map(function (player) { return player.pseudo }),
-            tournament.format,
+            fixtureSidePlayers(fixture, "A"),
+            fixtureSidePlayers(fixture, "B"),
+            tournament.format === 3 ? 2 : tournament.format,
             tournament.winningScore)
         matchVisible = true
     }
@@ -152,7 +182,10 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.maximumWidth: view.tournament.id ? 16777215 : view.setupHeaderTitleMaximumWidth
-                text: view.tournament.id ? "TOURNOI  ·  " + (view.tournament.format === 1 ? "SIMPLE" : "DOUBLE") : "MODE TOURNOI"
+                text: view.tournament.id
+                      ? "TOURNOI  ·  " + (view.tournament.format === 1 ? "SIMPLE"
+                          : view.tournament.format === 2 ? "DOUBLE" : "CHACUN POUR SOI 2V2")
+                      : "MODE TOURNOI"
                 color: "#66D9EF"
                 font.pixelSize: 12
                 font.bold: true
@@ -206,7 +239,9 @@ Rectangle {
         Label {
             Layout.fillWidth: true
             visible: !view.tournament.id
-            text: "Choisissez le format, formez les équipes et fixez la mise individuelle. Le total des mises constitue la cagnotte."
+            text: view.format === 3
+                ? "Sélectionnez les joueurs et fixez leur mise individuelle. Le total des mises constitue la cagnotte."
+                : "Choisissez le format, formez les équipes et fixez la mise individuelle. Le total des mises constitue la cagnotte."
             color: "#A7B5C8"
             wrapMode: Text.WordWrap
             font.pixelSize: 12
@@ -224,12 +259,13 @@ Rectangle {
                 Label { text: "Format"; color: "#DCE7F4" }
                 ComboBox {
                     id: formatBox
-                    model: ["Simple", "Double"]
+                    model: ["Simple", "Double", "Chacun pour soi 2v2"]
                     onCurrentIndexChanged: {
                         if (teamCount.value > view.maximumTeams)
                             teamCount.value = view.maximumTeams
-                        if (teamCount.value < 2)
-                            teamCount.value = 2
+                        var minimum = view.format === 3 ? 4 : 2
+                        if (teamCount.value < minimum && view.maximumTeams >= minimum)
+                            teamCount.value = minimum
                     }
                 }
                 Label { text: "Match en"; color: "#DCE7F4" }
@@ -242,15 +278,15 @@ Rectangle {
                     valueRole: "value"
                     textRole: "text"
                 }
-                Label { text: "Nombre d'équipes"; color: "#DCE7F4" }
+                Label { text: view.format === 3 ? "Nombre de joueurs" : "Nombre d'équipes"; color: "#DCE7F4" }
                 SpinBox {
                     id: teamCount
-                    from: 2
+                    from: view.format === 3 ? Math.min(4, view.maximumTeams) : 2
                     to: view.maximumTeams
                     stepSize: 1
                     value: Math.min(4, view.maximumTeams)
                     editable: true
-                    enabled: view.maximumTeams >= 2
+                    enabled: view.maximumTeams >= (view.format === 3 ? 4 : 2)
                 }
             }
 
@@ -275,7 +311,7 @@ Rectangle {
                             Layout.fillWidth: true
                             Layout.maximumWidth: view.teamCardMaximumWidth
                             Layout.alignment: Qt.AlignLeft
-                            Layout.preferredHeight: view.format === 1 ? 70 : 104
+                            Layout.preferredHeight: view.format === 2 ? 104 : 70
                             radius: 8
                             color: index % 2 === 0 ? "#14243A" : "#192638"
                             border.color: "#2A4562"
@@ -285,7 +321,7 @@ Rectangle {
                                 anchors.margins: 10
                                 spacing: 6
                                 Label {
-                                    text: "Équipe " + (index + 1)
+                                    text: (view.format === 3 ? "Joueur " : "Équipe ") + (index + 1)
                                     color: "#66D9EF"
                                     font.bold: true
                                     font.pixelSize: 12
@@ -296,8 +332,8 @@ Rectangle {
                                         id: playerABox
                                         Layout.fillWidth: true
                                         model: appController.players
-                                        currentIndex: appController.players.length > index * view.format
-                                                      ? index * view.format : 0
+                                        currentIndex: appController.players.length > index * (view.format === 2 ? 2 : 1)
+                                                      ? index * (view.format === 2 ? 2 : 1) : 0
                                     }
                                     Label { text: "Mise"; color: "#A7B5C8"; font.pixelSize: 11 }
                                     SpinBox {
@@ -322,7 +358,8 @@ Rectangle {
                                         Layout.fillWidth: true
                                         model: appController.players
                                         currentIndex: appController.players.length > index * 2 + 1
-                                                      ? index * 2 + 1 : 0
+                                                      ? index * 2 + 1
+                                                      : Math.min(index * 2, appController.players.length - 1)
                                     }
                                     Label { text: "Mise"; color: "#A7B5C8"; font.pixelSize: 11 }
                                     SpinBox {
@@ -403,7 +440,7 @@ Rectangle {
                                 anchors.margins: 10
                                 Label {
                                     Layout.fillWidth: true
-                                    text: modelData.phase + "  ·  " + view.teamName(modelData.teamA) + " / " + view.teamName(modelData.teamB)
+                                    text: modelData.phase + "  ·  " + view.fixtureSideName(modelData, "A") + " / " + view.fixtureSideName(modelData, "B")
                                     color: "#EAF1F8"
                                     font.pixelSize: 11
                                     elide: Text.ElideRight
@@ -421,7 +458,7 @@ Rectangle {
                 ColumnLayout {
                     Layout.preferredWidth: 240
                     Layout.fillHeight: true
-                    Label { text: "CLASSEMENT DES POULES"; color: "#A7B5C8"; font.pixelSize: 11; font.bold: true }
+                    Label { text: view.tournament.format === 3 ? "CLASSEMENT INDIVIDUEL" : "CLASSEMENT DES POULES"; color: "#A7B5C8"; font.pixelSize: 11; font.bold: true }
                     ListView {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -470,7 +507,9 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 visible: view.tournament.complete
-                text: "Les mises des finalistes perdants" + (view.tournament.smallFinalWinner ? " et du vainqueur de la petite finale" : "") + " ont été remboursées en bonus. La cagnotte est versée au vainqueur."
+                    text: view.tournament.format === 3
+                        ? "1er : cagnotte · 2e : mise doublée · 3e et 4e : mises remboursées."
+                        : "Les mises des finalistes perdants" + (view.tournament.smallFinalWinner ? " et du vainqueur de la petite finale" : "") + " ont été remboursées en bonus. La cagnotte est versée au vainqueur."
                 color: "#A7B5C8"
                 wrapMode: Text.WordWrap
                 font.pixelSize: 11
@@ -505,8 +544,8 @@ Rectangle {
                 var fixture = view.nextFixture()
                 return fixture
                     ? "Lancer " + fixture.phase.toLowerCase() + " : " +
-                      view.teamName(fixture.teamA) + " contre " +
-                      view.teamName(fixture.teamB) + " ?"
+                      view.fixtureSideName(fixture, "A") + " contre " +
+                      view.fixtureSideName(fixture, "B") + " ?"
                     : "Aucun match n'est disponible."
             }
             color: "#EAF1F8"
